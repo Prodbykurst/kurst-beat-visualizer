@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat Visualizer</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b0b0b; color: #eee; font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: 480px; min-height: 100vh; margin: 0 auto; padding: 24px 16px; display: flex;
+         flex-direction: column; justify-content: center; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; text-align: center; }
+  section { text-align: center; }
+  label { display: block; margin-bottom: 12px; color: #aaa; font-size: 13px; }
+  input, select { display: block; width: 100%; margin-top: 4px; padding: 9px; background: #181818;
+                  color: #eee; border: 1px solid #333; border-radius: 8px; font: inherit; }
+  input[type=color] { height: 40px; padding: 4px; }
+  input[type=checkbox] { display: inline; width: auto; margin-right: 6px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  button { width: 100%; padding: 13px; border: 0; border-radius: 8px; background: #fff; color: #000;
+           font: 600 16px system-ui, sans-serif; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button.second { background: transparent; color: #eee; border: 1px solid #555; margin-bottom: 10px; }
+  #status { min-height: 22px; white-space: pre-wrap; }
+  progress { width: 100%; height: 14px; margin-top: 8px; accent-color: #fff; }
+  video { width: 100%; max-height: 75vh; background: #000; border-radius: 8px; }
+  a { color: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Beat Visualizer</h1>
+  <form id="form">
+    <label>Tavo beatas (mp3, wav...)<input type="file" id="file" accept="audio/*" required></label>
+    <div class="row">
+      <label>Stilius<select name="style" id="style"></select></label>
+      <label>Formatas<select name="format">
+        <option value="9x16">9:16 (Reels, TikTok, Shorts)</option>
+        <option value="16x9">16:9 (YouTube)</option>
+        <option value="1x1">1:1 (Instagram post)</option>
+      </select></label>
+      <label>Išvaizda<select name="look" id="look-style">
+        <option value="dark">Švari tamsi</option>
+        <option value="light">Švari šviesi</option>
+        <option value="fx">Su efektais</option>
+      </select></label>
+      <label>Fonas (efektams)<select name="background" id="background"></select></label>
+      <label>Nuotrauka (fonui / rato vidui)<input type="file" id="image" accept=".jpg,.jpeg,.png,.webp"></label>
+      <label>Pradžia (s)<input name="start" type="number" min="0" step="0.1" placeholder="parinks pati"></label>
+      <label>Ilgis (s), 0 = visas<input name="length" type="number" min="0" step="1" value="30"></label>
+      <label>Tavo vardas<input name="title" value="// KURST"></label>
+      <label>Beato kodas<input name="code" value="TRK_001"></label>
+      <label>BPM<input name="bpm" id="bpm" type="number" min="0" step="0.1" placeholder="nustatys pati"></label>
+      <label>Tonacija<input name="key" id="key" placeholder="nustatys pati"></label>
+      <label>Vizualo spalva<input name="accent" id="accent" type="color" value="#ff4b2b"></label>
+      <label>Fono spalva<input name="bg" id="bg" type="color" value="#000000"></label>
+    </div>
+    <label>Hook tekstas pradžioje (| = nauja eilutė)<input name="hook" placeholder="made this in|20 minutes"></label>
+    <label>Beatas susirenka (melodija → 808 → būgnai)<select name="buildup">
+      <option value="2">Naujas sluoksnis kas 2 taktus</option>
+      <option value="4">Naujas sluoksnis kas 4 taktus</option>
+      <option value="1">Naujas sluoksnis kas 1 taktą</option>
+      <option value="0">Išjungta (groja visas beatas)</option>
+    </select></label>
+    <div class="row">
+      <label>Melodijos samplas<input name="credit_melody" placeholder="nebūtina"></label>
+      <label>808<input name="credit_bass" placeholder="pvz. Spinz 808"></label>
+    </div>
+    <label>Būgnų kit'as<input name="credit_drums" placeholder="nebūtina"></label>
+    <label>MIDI failas natų stiliui (nebūtina)<input type="file" id="midi" accept=".mid,.midi"></label>
+    <label><input type="checkbox" id="pulse" checked>Trinktelėti su kiekvienu kick'u</label>
+    <label><input type="checkbox" id="stems" checked>Atskirti instrumentus (tiksliau, bet ilgiau)</label>
+    <label><input type="checkbox" id="normalize">Suvienodinti garsumą (-14 LUFS)</label>
+    <button type="button" id="look" class="second">Gyva peržiūra</button>
+    <button id="go">Sukurti video</button>
+  </form>
+  <section>
+    <div id="status">Įkelk beatą ir spausk „Sukurti video“.</div>
+    <progress id="bar" max="100" value="0" hidden></progress>
+    <video id="video" controls playsinline hidden></video>
+    <p><a id="download" hidden>Atsisiųsti MP4</a></p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const APP_URL = 'http://127.0.0.1:8765';
+const uploads = new Map();   // failas -> įkėlimo pažadas
+
+async function api(path, params, body) {
+  const res = await fetch(path + '?' + new URLSearchParams(params),
+                          { method: 'POST', headers: { 'X-Visualizer': '1' }, body });
+  const data = await res.json().catch(() => {
+    throw new Error(`programa neatsakė (kodas ${res.status}). Atsidaryk ${APP_URL}`);
+  });
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function upload(file) {
+  if (!uploads.has(file)) {
+    const promise = api('/upload', { name: file.name }, file).then(d => d.id);
+    promise.catch(() => uploads.delete(file));
+    uploads.set(file, promise);
+  }
+  return uploads.get(file);
+}
+
+async function formParams() {
+  const params = new URLSearchParams(new FormData($('form')));
+  for (const [field, name] of [['file', 'audio'], ['image', 'image'], ['midi', 'midi']]) {
+    const file = $(field).files[0];
+    if (file) params.set(name, await upload(file));
+  }
+  for (const box of ['pulse', 'stems', 'normalize']) params.set(box, $(box).checked ? '1' : '0');
+  params.set('filename', $('file').files[0].name);
+  return params;
+}
+
+fetch('/styles').then(r => r.json()).then(data => {
+  for (const [list, id] of [[data.styles, 'style'], [data.backgrounds, 'background']])
+    for (const [value, name] of Object.entries(list)) $(id).add(new Option(name, value));
+}).catch(() => {
+  // puslapį atidarė ne app.py (pvz. tiesiai ui.html failas arba VS Code Live Server)
+  $('go').disabled = $('look').disabled = true;
+  const link = Object.assign(document.createElement('a'), { href: APP_URL, textContent: APP_URL });
+  $('status').replaceChildren(
+    'Šis puslapis atidarytas ne per programą, todėl video sukurti negali.\n' +
+    'Dukart spustelėk „Paleisti.command“ ir atsidaryk ', link);
+});
+
+// išvaizda parenka savo spalvas (jas vis tiek gali pakeisti)
+const THEMES = { light: ['#e8412c', '#f2efe9'], dark: ['#ff4b2b', '#000000'], fx: ['#ffffff', '#0b0b0b'] };
+$('look-style').addEventListener('change', () => [$('accent').value, $('bg').value] = THEMES[$('look-style').value]);
+
+// įkėlus nuotrauką - iškart ją naudoti fonui
+$('image').addEventListener('change', () => { if ($('image').files[0]) $('background').value = 'image'; });
+
+// BPM ir tonaciją programa nustato pati; ką įrašei ranka, to nekeičia
+for (const id of ['bpm', 'key']) $(id).addEventListener('input', () => delete $(id).dataset.auto);
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  for (const id of ['bpm', 'key']) if ($(id).dataset.auto) $(id).value = '';
+  if (!file) return;
+  $('status').textContent = 'Klausau beato...';
+  try {
+    const info = await api('/analyze', { audio: await upload(file) });
+    if ($('file').files[0] !== file) return;
+    for (const id of ['bpm', 'key'])
+      if (!$(id).value && info[id]) { $(id).value = info[id]; $(id).dataset.auto = '1'; }
+    $('status').textContent = `Radau: ${info.bpm} BPM, ${info.key}. Jei neteisinga, pataisyk ranka.`;
+  } catch (err) {
+    $('status').textContent = 'Klaida: ' + err.message;
+  }
+});
+
+$('look').addEventListener('click', async () => {
+  if (!$('file').files[0]) return $('file').reportValidity();
+  try {
+    $('status').textContent = 'Atidaroma peržiūra, palauk kelias sekundes...';
+    await api('/preview', await formParams());
+    $('status').textContent = 'Peržiūra atsidarys atskirame lange. ← → keičia stilių, B foną, Esc uždaro.';
+  } catch (err) {
+    $('status').textContent = 'Klaida: ' + err.message;
+  }
+});
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const job = String(Date.now()) + Math.random().toString(36).slice(2);
+  const show = percent => {
+    $('bar').value = percent;
+    $('status').textContent = `Kuriamas video... ${percent}%`;
+  };
+  $('go').disabled = true;
+  $('bar').hidden = false;
+  show(0);
+  let done = false;
+  const timer = setInterval(async () => {
+    const data = await fetch('/progress?job=' + job).then(r => r.json()).catch(() => null);
+    if (data && !done) show(data.percent);
+  }, 400);
+  try {
+    const params = await formParams();
+    params.set('job', job);
+    const data = await api('/render', params);
+    $('video').src = data.url;
+    $('video').hidden = false;
+    $('download').href = data.url;
+    $('download').download = data.name;
+    $('download').hidden = false;
+    done = true;
+    $('status').textContent = `Paruošta (beatas paimtas nuo ${data.start} s). Failas taip pat yra „output“ aplanke.`;
+  } catch (err) {
+    done = true;
+    $('status').textContent = 'Klaida: ' + err.message;
+  }
+  clearInterval(timer);
+  $('bar').hidden = true;
+  $('go').disabled = false;
+});
+</script>
+</body>
+</html>

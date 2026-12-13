@@ -1,0 +1,14 @@
+# Muzika, video ir laikini failai lieka tik kompiuteryje
+*.mp3
+*.wav
+*.mp4
+*.mid
+*.zip
+output/
+.cache/
+.venv/
+.claude/
+atsargine_v1/
+__pycache__/
+.DS_Store
+make_reel.py

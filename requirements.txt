@@ -1,0 +1,16 @@
+numpy
+scipy
+soundfile
+pyloudnorm
+librosa
+pillow
+tqdm
+pycairo
+opencv-python
+numba
+mido
+pretty_midi
+opensimplex
+pygame
+moderngl
+demucs
